@@ -27,10 +27,10 @@ async function resolveSlug(slug: string) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { slug, shares, maxPrice, side } = body as {
+    const { slug, shares, price, side } = body as {
       slug: string;
       shares: number;
-      maxPrice?: number;
+      price: number;
       side: "UP" | "DOWN";
     };
 
@@ -43,8 +43,14 @@ export async function POST(req: NextRequest) {
     if (!side || (side !== "UP" && side !== "DOWN")) {
       return NextResponse.json({ error: "Invalid side" }, { status: 400 });
     }
-    if (!slug || !shares || shares <= 0) {
+    if (!slug || !shares || shares <= 0 || typeof price !== "number") {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    }
+    if (!(price > 0 && price < 1)) {
+      return NextResponse.json(
+        { error: "Price must be between 0 and 1" },
+        { status: 400 }
+      );
     }
 
     const signer = new Wallet(PRIVATE_KEY);
@@ -67,26 +73,14 @@ export async function POST(req: NextRequest) {
 
     const { tokenIds } = await resolveSlug(slug);
     const tokenId = side === "UP" ? tokenIds[0] : tokenIds[1];
-    const book = await clob.getOrderBook(tokenId);
-    const askStr = book?.asks?.[book.asks.length - 1]?.price;
-    if (!askStr) {
-      return NextResponse.json({ error: "Missing ask" }, { status: 400 });
-    }
-    const ask = parseFloat(askStr);
-    if (typeof maxPrice === "number" && ask > maxPrice) {
-      return NextResponse.json(
-        { error: "Ask exceeds price cap" },
-        { status: 412 }
-      );
-    }
 
     await clob.createAndPostOrder(
-      { tokenID: tokenId, price: ask, side: Side.BUY, size: shares },
+      { tokenID: tokenId, price, side: Side.BUY, size: shares },
       undefined,
       OrderType.GTC
     );
 
-    return NextResponse.json({ ok: true, side, price: ask }, { status: 200 });
+    return NextResponse.json({ ok: true, side, price }, { status: 200 });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || "error" }, { status: 500 });
   }
